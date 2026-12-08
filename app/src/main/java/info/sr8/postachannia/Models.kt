@@ -7,8 +7,19 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
-data class Product(val id: String, val name: String, val unit: String, val color: String, val active: Boolean)
-data class OrderItem(val productId: String, val qty: Int, val name: String, val unit: String)
+data class Product(
+    val id: String,
+    val name: String,
+    val unit: String,
+    val color: String,
+    val active: Boolean,
+    val kind: String = "product", // "product" або "menu"
+    val description: String = "",
+) {
+    val isMenu get() = kind == "menu"
+}
+data class OrderItem(val productId: String, val qty: Int, val name: String, val unit: String, val desc: String = "")
+data class Message(val from: String, val text: String, val at: String)
 data class Order(
     val id: String,
     val posId: String,
@@ -18,6 +29,8 @@ data class Order(
     val checks: List<String>,
     val comment: String,
     val archived: Boolean,
+    val messages: List<Message> = emptyList(),
+    val unread: Int = 0,
 )
 data class Pin(val pin: String, val id: String)
 
@@ -33,19 +46,23 @@ fun parseProduct(o: JSONObject) = Product(
     unit = o.optString("unit"),
     color = o.optString("color", "none"),
     active = o.optBoolean("active", true),
+    kind = o.optString("kind", "product"),
+    description = o.optString("description"),
 )
 
 fun parseOrder(o: JSONObject) = Order(
     id = o.optString("id"),
     posId = o.optString("posId"),
     items = o.optJSONArray("items").objects().map {
-        OrderItem(it.optString("productId"), it.optInt("qty"), it.optString("name"), it.optString("unit"))
+        OrderItem(it.optString("productId"), it.optInt("qty"), it.optString("name"), it.optString("unit"), it.optString("desc"))
     },
     status = o.optString("status"),
     date = o.optString("date"),
     checks = o.optJSONArray("checks").strings(),
     comment = o.optString("comment"),
     archived = o.optBoolean("archived", false),
+    messages = o.optJSONArray("messages").objects().map { Message(it.optString("from"), it.optString("text"), it.optString("at")) },
+    unread = o.optInt("unread", 0),
 )
 
 fun parsePin(o: JSONObject) = Pin(o.optString("pin"), o.optString("id"))
@@ -66,5 +83,7 @@ fun relativeDate(s: String): String {
         else -> d.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
     }
 }
+
+fun shortDateTime(s: String): String = parseDate(s)?.format(DateTimeFormatter.ofPattern("dd.MM HH:mm")) ?: s
 
 fun fullDate(s: String): String = parseDate(s)?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")) ?: s

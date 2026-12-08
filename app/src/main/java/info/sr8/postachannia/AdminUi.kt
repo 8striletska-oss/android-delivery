@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -106,6 +107,10 @@ private fun AdminOrders(vm: AdminVM) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
+            val context = LocalContext.current
+            Row(Modifier.padding(bottom = 8.dp)) {
+                SmallButton("🖨 Для друку") { vm.printSheet { html -> Printer.print(context, html) } }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PosFilter(positions, vm.filterPos) { vm.filterPos = it }
                 Box(Modifier.padding(top = 14.dp)) {
@@ -142,7 +147,7 @@ private fun AdminOrderCard(vm: AdminVM, o: Order) {
     val isOpen = o.id in vm.expanded
     CardBox {
         Row(
-            Modifier.fillMaxWidth().clickable { if (isOpen) vm.expanded.remove(o.id) else vm.expanded.add(o.id) },
+            Modifier.fillMaxWidth().clickable { vm.toggleExpanded(o) },
             verticalAlignment = Alignment.Top,
         ) {
             Column(Modifier.weight(1f)) {
@@ -150,6 +155,7 @@ private fun AdminOrderCard(vm: AdminVM, o: Order) {
                 Text(fullDate(o.date), color = C.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             }
             StatusBadge(o.status)
+            UnreadBadge(o.unread)
         }
         if (!isOpen) return@CardBox
         Spacer(Modifier.height(14.dp))
@@ -172,11 +178,8 @@ private fun AdminOrderCard(vm: AdminVM, o: Order) {
         }
         Spacer(Modifier.height(14.dp))
 
-        Label("КОМЕНТАР ДЛЯ КЛІЄНТА")
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            AppField(vm.drafts[o.id] ?: o.comment, { vm.drafts[o.id] = it.take(500) }, "Наприклад: Буде о 14:00", Modifier.weight(1f))
-            SmallButton("Зберегти", kind = "primary") { vm.saveComment(o) }
-        }
+        Label("ЧАТ З ПОЗИЦІЄЮ")
+        ChatBox(o, "admin", vm.sending) { text, done -> vm.sendMessage(o, text, done) }
         Spacer(Modifier.height(14.dp))
 
         Label("ПОЗИЦІЇ")
@@ -188,7 +191,10 @@ private fun AdminOrderCard(vm: AdminVM, o: Order) {
                     onCheckedChange = { vm.toggleCheck(o, item.productId, it) },
                     colors = checkboxColors(),
                 )
-                Text(item.name, color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text(item.name, color = C.Text, fontSize = 14.sp)
+                    if (item.desc.isNotBlank()) Text(item.desc, color = C.Text2, fontSize = 12.sp)
+                }
                 Text("${item.qty} ${item.unit}", color = C.Accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -200,7 +206,10 @@ private fun AdminOrderCard(vm: AdminVM, o: Order) {
 
 // ---------------- продукти ----------------
 
-private data class ProductDraft(val id: String?, val name: String, val unit: String, val color: String, val active: Boolean)
+private data class ProductDraft(
+    val id: String?, val name: String, val unit: String, val color: String, val active: Boolean,
+    val kind: String = "product", val description: String = "",
+)
 
 @Composable
 private fun AdminProducts(vm: AdminVM) {
@@ -220,7 +229,7 @@ private fun AdminProducts(vm: AdminVM) {
             AdminProductRow(
                 p,
                 onToggle = { vm.toggleProduct(p) },
-                onEdit = { editing = ProductDraft(p.id, p.name, p.unit, p.color, p.active) },
+                onEdit = { editing = ProductDraft(p.id, p.name, p.unit, p.color, p.active, p.kind, p.description) },
                 onDelete = { deleting = p },
             )
         }
@@ -229,7 +238,7 @@ private fun AdminProducts(vm: AdminVM) {
     editing?.let { d ->
         ProductDialog(d, onDismiss = { editing = null }) { r ->
             if (r.name.isBlank() || r.unit.isBlank()) vm.toast = "Заповніть всі поля"
-            else vm.saveProduct(r.id, r.name.trim(), r.unit.trim(), r.color, r.active) { editing = null }
+            else vm.saveProduct(r.id, r.name.trim(), r.unit.trim(), r.color, r.active, r.kind, r.description.trim()) { editing = null }
         }
     }
     deleting?.let { p ->
@@ -252,7 +261,11 @@ private fun AdminProductRow(p: Product, onToggle: () -> Unit, onEdit: () -> Unit
         if (stripe != null) Box(Modifier.width(4.dp).fillMaxHeight().background(stripe))
         Checkbox(checked = p.active, onCheckedChange = { onToggle() }, colors = checkboxColors())
         Column(Modifier.weight(1f).padding(vertical = 10.dp).alpha(if (p.active) 1f else .5f)) {
-            Text(p.name, color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(p.name, color = C.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+                if (p.isMenu) MenuBadge()
+            }
+            if (p.description.isNotBlank()) Text(p.description, color = C.Text2, fontSize = 12.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("(${p.unit})", color = C.Text2, fontSize = 12.sp)
                 if (p.active && p.color == "red") { Spacer(Modifier.width(6.dp)); SkoroportBadge() }
@@ -279,8 +292,26 @@ private fun ProductDialog(initial: ProductDraft, onDismiss: () -> Unit, onSave: 
         title = { Text(if (initial.id == null) "Додати продукт" else "Редагувати продукт", color = C.Text, fontSize = 18.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                AppField(d.name, { d = d.copy(name = it.take(100)) }, "Назва продукту")
-                AppField(d.unit, { d = d.copy(unit = it.take(20)) }, "Одиниця виміру (кг, шт, л...)")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("product" to "Продукт", "menu" to "Меню (набір)").forEach { (key, label) ->
+                        val sel = d.kind == key
+                        Text(
+                            label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (sel) C.Accent else C.Text2,
+                            modifier = Modifier.clip(Shape8).background(C.Surface2)
+                                .border(2.dp, if (sel) C.Accent else C.Border, Shape8)
+                                .clickable { d = d.copy(kind = key) }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+                AppField(d.name, { d = d.copy(name = it.take(100)) }, if (d.kind == "menu") "Назва, напр. «Меню 2»" else "Назва продукту")
+                AppField(d.unit, { d = d.copy(unit = it.take(20)) }, "Одиниця виміру (кг, шт, компл....)")
+                AppField(
+                    d.description, { d = d.copy(description = it.take(300)) },
+                    if (d.kind == "menu") "Склад: Вода 6 бут, сухпай 3 шт, бенз 3 бут." else "Опис (необов'язково)",
+                    singleLine = false,
+                )
                 Label("ВІДМІТКА")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("none" to "Без відмітки", "green" to "Зелений", "red" to "Скоропорт").forEach { (key, label) ->

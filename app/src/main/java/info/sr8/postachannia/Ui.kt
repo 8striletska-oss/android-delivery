@@ -211,6 +211,14 @@ fun SkoroportBadge() {
 }
 
 @Composable
+fun MenuBadge() {
+    Text(
+        "МЕНЮ", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(4.dp)).background(C.Blue).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
 fun HSpace(w: Int) = Spacer(Modifier.width(w.dp))
 
 @Composable

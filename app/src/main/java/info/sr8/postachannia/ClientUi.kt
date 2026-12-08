@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -75,10 +76,11 @@ private fun ClientHome(vm: ClientVM) {
                 vm.orders.isEmpty() -> Empty("Активних замовлень немає")
                 else -> vm.orders.take(3).forEachIndexed { i, o ->
                     if (i > 0) Line()
-                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    Column(Modifier.fillMaxWidth().clickable { vm.openOrderChat(o) }.padding(vertical = 10.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(relativeDate(o.date), color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
                             StatusBadge(o.status)
+                            UnreadBadge(o.unread)
                         }
                         if (o.comment.isNotBlank()) CommentBox("Адмін", o.comment)
                     }
@@ -98,8 +100,15 @@ private fun ClientHome(vm: ClientVM) {
 private fun ColumnScope.ClientProducts(vm: ClientVM) {
     ScreenHeader("Оберіть продукти", onBack = { vm.back() }) { SmallButton("🔄") { vm.refresh() } }
     if (vm.products.isEmpty()) Empty(if (vm.busy) "Завантаження..." else "Продукти не знайдено")
+    val menus = vm.products.filter { it.isMenu }
+    val plain = vm.products.filter { !it.isMenu }
     LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(vm.products, key = { it.id }) { p -> ProductRow(p, vm.cart[p.id] ?: 0) { d -> vm.change(p.id, d) } }
+        if (menus.isNotEmpty()) {
+            item { Label("МЕНЮ") }
+            items(menus, key = { it.id }) { p -> ProductRow(p, vm.cart[p.id] ?: 0) { d -> vm.change(p.id, d) } }
+            if (plain.isNotEmpty()) item { Label("ПРОДУКТИ") }
+        }
+        items(plain, key = { it.id }) { p -> ProductRow(p, vm.cart[p.id] ?: 0) { d -> vm.change(p.id, d) } }
     }
     Spacer(Modifier.height(16.dp))
     BigButton("Переглянути список →") { vm.openConfirm() }
@@ -118,8 +127,12 @@ private fun ProductRow(p: Product, qty: Int, onChange: (Int) -> Unit) {
     ) {
         if (stripe != null) Box(Modifier.width(5.dp).fillMaxHeight().background(stripe))
         Column(Modifier.weight(1f).padding(14.dp)) {
-            Text(p.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(p.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f, fill = false))
+                if (p.isMenu) MenuBadge()
+            }
             if (p.color == "red") SkoroportBadge()
+            if (p.description.isNotBlank()) Text(p.description, color = C.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
             Text(p.unit, color = C.Text2, fontSize = 12.sp)
         }
         Row(
@@ -149,7 +162,10 @@ private fun ColumnScope.ClientConfirm(vm: ClientVM) {
         items(chosen, key = { it.id }) { p ->
             Column {
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(p.name, color = C.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, color = C.Text, fontSize = 15.sp)
+                        if (p.description.isNotBlank()) Text(p.description, color = C.Text2, fontSize = 12.sp)
+                    }
                     Text("${vm.cart[p.id]} ${p.unit}", color = C.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Line()
@@ -172,7 +188,12 @@ private fun ClientOrders(vm: ClientVM) {
         Empty(if (!vm.loaded) "Завантаження..." else if (vm.showArchive) "Архів порожній" else "Активних замовлень немає")
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(vm.openChat, vm.showArchive) {
+        val i = list.indexOfFirst { it.id == vm.openChat }
+        if (i >= 0) listState.animateScrollToItem(i)
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(list, key = { it.id }) { o ->
             CardBox(padding = 14) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -183,7 +204,23 @@ private fun ClientOrders(vm: ClientVM) {
                     o.items.joinToString(", ") { "${it.name} ${it.qty}${it.unit}" },
                     color = C.Text2, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
                 )
-                if (o.comment.isNotBlank()) CommentBox("Коментар адміна", o.comment)
+                val open = vm.openChat == o.id
+                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SmallButton(
+                        "💬 " + when {
+                            open -> "Згорнути чат"
+                            o.messages.isNotEmpty() -> "Чат (${o.messages.size})"
+                            else -> "Написати адміну"
+                        }
+                    ) { vm.toggleChat(o) }
+                    UnreadBadge(o.unread)
+                }
+                if (open) {
+                    Spacer(Modifier.height(10.dp))
+                    Line()
+                    Spacer(Modifier.height(10.dp))
+                    ChatBox(o, "client", vm.sending) { text, done -> vm.sendMessage(o, text, done) }
+                }
             }
         }
     }

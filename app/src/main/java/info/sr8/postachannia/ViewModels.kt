@@ -53,6 +53,8 @@ class ClientVM(app: Application) : BaseVM(app) {
     var archived by mutableStateOf<List<Order>>(emptyList())
     var showArchive by mutableStateOf(false)
     var loaded by mutableStateOf(false)
+    var openChat by mutableStateOf<String?>(null)
+    var sending by mutableStateOf(false)
 
     fun loadOrders(silent: Boolean = false, notify: Boolean = false) = call(silent) {
         val r = Api.client("my_orders")
@@ -60,6 +62,46 @@ class ClientVM(app: Application) : BaseVM(app) {
         archived = r.optJSONArray("archived").objects().map(::parseOrder)
         loaded = true
         if (notify) toast = "Дані оновлено"
+        // Якщо чат відкритий, нові повідомлення в ньому одразу прочитані.
+        val open = openChat
+        if (open != null && screen == ClientScreen.Orders) (orders + archived).firstOrNull { it.id == open }?.let { markRead(it) }
+    }
+
+    private fun replaceOrder(o: Order) {
+        orders = orders.map { if (it.id == o.id) o else it }
+        archived = archived.map { if (it.id == o.id) o else it }
+    }
+
+    fun markRead(o: Order) {
+        if (o.unread == 0) return
+        replaceOrder(o.copy(unread = 0))
+        call(silent = true) { Api.client("mark_read", JSONObject().put("id", o.id)) }
+    }
+
+    fun toggleChat(o: Order) {
+        openChat = if (openChat == o.id) null else o.id
+        if (openChat != null) markRead(o)
+    }
+
+    fun openOrderChat(o: Order) {
+        showArchive = o.archived
+        openChat = o.id
+        screen = ClientScreen.Orders
+        markRead(o)
+    }
+
+    fun sendMessage(o: Order, text: String, done: () -> Unit) {
+        if (sending) return
+        sending = true
+        call(silent = true) {
+            try {
+                val r = Api.client("send_message", JSONObject().put("id", o.id).put("text", text))
+                replaceOrder(parseOrder(r.getJSONObject("order")))
+                done()
+            } finally {
+                sending = false
+            }
+        }
     }
 
     fun loadProducts(silent: Boolean = false, notify: Boolean = false, then: () -> Unit = {}) = call(silent) {
@@ -80,6 +122,7 @@ class ClientVM(app: Application) : BaseVM(app) {
 
     fun openOrders() {
         showArchive = false
+        openChat = null
         screen = ClientScreen.Orders
         loadOrders()
     }
@@ -124,7 +167,7 @@ class AdminVM(app: Application) : BaseVM(app) {
     var showArchive by mutableStateOf(false)
     var filterPos by mutableStateOf("")
     val expanded = mutableStateListOf<String>()
-    val drafts = mutableStateMapOf<String, String>()
+    var sending by mutableStateOf(false)
     var products by mutableStateOf<List<Product>>(emptyList())
     var pins by mutableStateOf<List<Pin>>(emptyList())
     var diag by mutableStateOf("")
@@ -148,6 +191,35 @@ class AdminVM(app: Application) : BaseVM(app) {
         orders = r.optJSONArray("orders").objects().map(::parseOrder)
         archived = r.optJSONArray("archived").objects().map(::parseOrder)
         loaded = true
+        (orders + archived).filter { it.id in expanded && it.unread > 0 }.forEach { markRead(it) }
+    }
+
+    fun toggleExpanded(o: Order) {
+        if (o.id in expanded) expanded.remove(o.id) else { expanded.add(o.id); markRead(o) }
+    }
+
+    fun markRead(o: Order) {
+        if (o.unread == 0) return
+        updateLocal(o.id) { it.copy(unread = 0) }
+        call(silent = true) { Api.admin("mark_read", JSONObject().put("id", o.id)) }
+    }
+
+    fun sendMessage(o: Order, text: String, done: () -> Unit) {
+        if (sending) return
+        sending = true
+        call(silent = true) {
+            try {
+                val r = parseOrder(Api.admin("send_message", JSONObject().put("id", o.id).put("text", text)).getJSONObject("order"))
+                updateLocal(o.id) { r }
+                done()
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    fun printSheet(onHtml: (String) -> Unit) = call {
+        onHtml(Api.admin("print_sheet").getString("html"))
     }
 
     private fun updateLocal(id: String, f: (Order) -> Order) {
@@ -159,14 +231,6 @@ class AdminVM(app: Application) : BaseVM(app) {
         Api.admin("order_status", JSONObject().put("id", o.id).put("status", status))
         updateLocal(o.id) { it.copy(status = status) }
         toast = "Статус оновлено"
-    }
-
-    fun saveComment(o: Order) = call {
-        val text = (drafts[o.id] ?: o.comment).trim()
-        Api.admin("order_comment", JSONObject().put("id", o.id).put("comment", text))
-        updateLocal(o.id) { it.copy(comment = text) }
-        drafts.remove(o.id)
-        toast = "Коментар збережено"
     }
 
     fun toggleCheck(o: Order, productId: String, checked: Boolean) = call(silent = true) {
@@ -186,8 +250,12 @@ class AdminVM(app: Application) : BaseVM(app) {
         products = Api.admin("products").optJSONArray("products").objects().map(::parseProduct)
     }
 
-    fun saveProduct(id: String?, name: String, unit: String, color: String, active: Boolean, done: () -> Unit) = call {
+    fun saveProduct(
+        id: String?, name: String, unit: String, color: String, active: Boolean,
+        kind: String, description: String, done: () -> Unit,
+    ) = call {
         val body = JSONObject().put("name", name).put("unit", unit).put("color", color).put("active", active)
+            .put("kind", kind).put("description", description)
         if (id == null) {
             val p = parseProduct(Api.admin("products", body).getJSONObject("product"))
             products = products + p
