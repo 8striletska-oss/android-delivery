@@ -1,0 +1,70 @@
+package info.sr8.postachannia
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+
+data class Product(val id: String, val name: String, val unit: String, val color: String, val active: Boolean)
+data class OrderItem(val productId: String, val qty: Int, val name: String, val unit: String)
+data class Order(
+    val id: String,
+    val posId: String,
+    val items: List<OrderItem>,
+    val status: String,
+    val date: String,
+    val checks: List<String>,
+    val comment: String,
+    val archived: Boolean,
+)
+data class Pin(val pin: String, val id: String)
+
+fun JSONArray?.objects(): List<JSONObject> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+fun JSONArray?.strings(): List<String> =
+    if (this == null) emptyList() else (0 until length()).map { optString(it) }
+
+fun parseProduct(o: JSONObject) = Product(
+    id = o.optString("id"),
+    name = o.optString("name"),
+    unit = o.optString("unit"),
+    color = o.optString("color", "none"),
+    active = o.optBoolean("active", true),
+)
+
+fun parseOrder(o: JSONObject) = Order(
+    id = o.optString("id"),
+    posId = o.optString("posId"),
+    items = o.optJSONArray("items").objects().map {
+        OrderItem(it.optString("productId"), it.optInt("qty"), it.optString("name"), it.optString("unit"))
+    },
+    status = o.optString("status"),
+    date = o.optString("date"),
+    checks = o.optJSONArray("checks").strings(),
+    comment = o.optString("comment"),
+    archived = o.optBoolean("archived", false),
+)
+
+fun parsePin(o: JSONObject) = Pin(o.optString("pin"), o.optString("id"))
+
+val STATUSES = listOf("received" to "Отримано", "preparing" to "Готується", "onway" to "На шляху", "refused" to "Відмова")
+fun statusLabel(s: String) = STATUSES.firstOrNull { it.first == s }?.second ?: s
+
+private fun parseDate(s: String): LocalDateTime? =
+    try { LocalDateTime.parse(s.replace(' ', 'T')) } catch (e: Exception) { null }
+
+/** «Сьогодні 14:05», «Вчора», «Позавчора» або дата — як на сайті. */
+fun relativeDate(s: String): String {
+    val d = parseDate(s) ?: return s
+    return when (ChronoUnit.DAYS.between(d.toLocalDate(), LocalDate.now())) {
+        0L -> "Сьогодні " + d.format(DateTimeFormatter.ofPattern("HH:mm"))
+        1L -> "Вчора"
+        2L -> "Позавчора"
+        else -> d.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+    }
+}
+
+fun fullDate(s: String): String = parseDate(s)?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")) ?: s

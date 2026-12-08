@@ -1,0 +1,190 @@
+package info.sr8.postachannia
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+
+@Composable
+fun ClientApp(token: String) {
+    val vm: ClientVM = viewModel(key = "client-$token")
+    ToastHost(vm)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh(silent = true) }
+    LaunchedEffect(vm) { Push.events.collect { vm.refresh(silent = true) } }
+    BackHandler(enabled = vm.screen != ClientScreen.Home) { vm.back() }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 20.dp)) {
+        when (vm.screen) {
+            ClientScreen.Home -> ClientHome(vm)
+            ClientScreen.Products -> ClientProducts(vm)
+            ClientScreen.Confirm -> ClientConfirm(vm)
+            ClientScreen.Orders -> ClientOrders(vm)
+        }
+    }
+}
+
+@Composable
+private fun ClientHome(vm: ClientVM) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        CardBox {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("ПОЗИЦІЯ", color = C.Text2, fontSize = 12.sp, letterSpacing = 1.sp)
+                    Text(Session.current?.posId ?: "—", color = C.Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                }
+                SmallButton("🔄 Оновити дані") { vm.refresh() }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        CardBox {
+            Text("АКТИВНІ ЗАМОВЛЕННЯ", color = C.Text2, fontSize = 13.sp, letterSpacing = .5.sp, modifier = Modifier.padding(bottom = 4.dp))
+            when {
+                !vm.loaded -> Empty("Завантаження...")
+                vm.orders.isEmpty() -> Empty("Активних замовлень немає")
+                else -> vm.orders.take(3).forEachIndexed { i, o ->
+                    if (i > 0) Line()
+                    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(relativeDate(o.date), color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            StatusBadge(o.status)
+                        }
+                        if (o.comment.isNotBlank()) CommentBox("Адмін", o.comment)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        BigButton("📋 Створити замовлення", enabled = !vm.busy) { vm.openProducts() }
+        Spacer(Modifier.height(10.dp))
+        BigButton("📦 Мої замовлення / Архів", kind = "secondary") { vm.openOrders() }
+        Spacer(Modifier.height(32.dp))
+        BigButton("Вийти", kind = "danger") { vm.logout() }
+    }
+}
+
+@Composable
+private fun ColumnScope.ClientProducts(vm: ClientVM) {
+    ScreenHeader("Оберіть продукти", onBack = { vm.back() }) { SmallButton("🔄") { vm.refresh() } }
+    if (vm.products.isEmpty()) Empty(if (vm.busy) "Завантаження..." else "Продукти не знайдено")
+    LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(vm.products, key = { it.id }) { p -> ProductRow(p, vm.cart[p.id] ?: 0) { d -> vm.change(p.id, d) } }
+    }
+    Spacer(Modifier.height(16.dp))
+    BigButton("Переглянути список →") { vm.openConfirm() }
+}
+
+@Composable
+private fun ProductRow(p: Product, qty: Int, onChange: (Int) -> Unit) {
+    val (bg, stripe) = when (p.color) {
+        "green" -> C.GreenBg to C.Green
+        "red" -> C.RedBg to C.Red
+        else -> C.Surface to null
+    }
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(Shape10).background(bg).border(1.dp, C.Border, Shape10),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (stripe != null) Box(Modifier.width(5.dp).fillMaxHeight().background(stripe))
+        Column(Modifier.weight(1f).padding(14.dp)) {
+            Text(p.name, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            if (p.color == "red") SkoroportBadge()
+            Text(p.unit, color = C.Text2, fontSize = 12.sp)
+        }
+        Row(
+            Modifier.padding(end = 14.dp).clip(Shape8).background(C.Surface2).border(1.dp, C.Border, Shape8),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            QtyKey("−") { onChange(-1) }
+            Text("$qty", color = C.Accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center, modifier = Modifier.widthIn(min = 36.dp))
+            QtyKey("+") { onChange(1) }
+        }
+    }
+}
+
+@Composable
+private fun QtyKey(label: String, onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, color = C.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun ColumnScope.ClientConfirm(vm: ClientVM) {
+    ScreenHeader("Ваш список", onBack = { vm.back() })
+    val chosen = vm.products.filter { (vm.cart[it.id] ?: 0) > 0 }
+    LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+        items(chosen, key = { it.id }) { p ->
+            Column {
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.name, color = C.Text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    Text("${vm.cart[p.id]} ${p.unit}", color = C.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Line()
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        BigButton("← Назад", Modifier.weight(1f), kind = "secondary") { vm.back() }
+        BigButton(if (vm.busy) "Надсилання..." else "✓ Замовити", Modifier.weight(1f), enabled = !vm.busy) { vm.submit() }
+    }
+}
+
+@Composable
+private fun ClientOrders(vm: ClientVM) {
+    ScreenHeader("Історія замовлень", onBack = { vm.back() }) { SmallButton("🔄") { vm.refresh() } }
+    SubTabs(listOf("Активні", "Архів"), if (vm.showArchive) 1 else 0) { vm.showArchive = it == 1 }
+    val list = if (vm.showArchive) vm.archived else vm.orders
+    if (list.isEmpty()) {
+        Empty(if (!vm.loaded) "Завантаження..." else if (vm.showArchive) "Архів порожній" else "Активних замовлень немає")
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(list, key = { it.id }) { o ->
+            CardBox(padding = 14) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(relativeDate(o.date), color = C.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    StatusBadge(o.status)
+                }
+                Text(
+                    o.items.joinToString(", ") { "${it.name} ${it.qty}${it.unit}" },
+                    color = C.Text2, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
+                )
+                if (o.comment.isNotBlank()) CommentBox("Коментар адміна", o.comment)
+            }
+        }
+    }
+}
