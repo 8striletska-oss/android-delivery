@@ -58,8 +58,9 @@ jobs:
         if: env.KEYSTORE_FILE != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ github.event.head_commit.message || 'Ручна збірка' }}
         run: |
           cp postachannia-*.apk postachannia.apk
           gh release create "v1.0.${{ github.run_number }}" postachannia.apk "postachannia-1.0.${{ github.run_number }}.apk" \
             --title "Постачання 1.0.${{ github.run_number }}" \
-            --notes "${{ github.event.head_commit.message || 'Ручна збірка' }}" --latest
+            --notes "$NOTES" --latest
