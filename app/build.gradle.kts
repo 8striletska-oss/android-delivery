@@ -14,7 +14,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "info.sr8.postachannia"
+        applicationId = "ua.pp.mgroup.postachannia" // так зареєстровано у Firebase
         minSdk = 26
         targetSdk = 35
         versionCode = versionNum
