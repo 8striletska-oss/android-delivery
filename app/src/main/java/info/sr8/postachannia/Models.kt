@@ -67,8 +67,13 @@ fun parseOrder(o: JSONObject) = Order(
 
 fun parsePin(o: JSONObject) = Pin(o.optString("pin"), o.optString("id"))
 
-val STATUSES = listOf("received" to "Отримано", "preparing" to "Готується", "onway" to "На шляху", "refused" to "Відмова")
-fun statusLabel(s: String) = STATUSES.firstOrNull { it.first == s }?.second ?: s
+/** Статуси, які адмін може обрати. */
+val STATUSES = listOf(
+    "preparing" to "Готується", "flight" to "Замовлено виліт", "onway" to "На шляху",
+    "delayed" to "Затримка", "destroyed" to "Знищено", "refused" to "Відмова",
+)
+private val LEGACY_STATUSES = listOf("received" to "Отримано")
+fun statusLabel(s: String) = (STATUSES + LEGACY_STATUSES).firstOrNull { it.first == s }?.second ?: s
 
 private fun parseDate(s: String): LocalDateTime? =
     try { LocalDateTime.parse(s.replace(' ', 'T')) } catch (e: Exception) { null }

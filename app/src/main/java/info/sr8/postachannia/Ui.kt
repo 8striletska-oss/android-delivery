@@ -81,6 +81,9 @@ fun statusColors(s: String): Pair<Color, Color> = when (s) {
     "preparing" -> Color(0xFF2A2010) to C.Accent
     "onway" -> Color(0xFF102040) to C.Blue
     "refused" -> Color(0xFF2A1010) to C.Red
+    "flight" -> Color(0xFF2A1F40) to Color(0xFFBC8CFF)
+    "delayed" -> Color(0xFF3A2410) to Color(0xFFF0883E)
+    "destroyed" -> Color(0xFF4A0F0F) to Color(0xFFFF9A9A)
     else -> C.Surface2 to C.Text2
 }
 

@@ -36,13 +36,31 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.lifecycle.viewmodel.compose.viewModel
+
+/** Автооновлення кожні 30 с, поки застосунок на екрані. */
+@Composable
+fun AutoRefresh(onTick: () -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(30_000)
+                onTick()
+            }
+        }
+    }
+}
 
 @Composable
 fun ClientApp(token: String) {
     val vm: ClientVM = viewModel(key = "client-$token")
     ToastHost(vm)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh(silent = true) }
+    AutoRefresh { vm.refresh(silent = true) }
     LaunchedEffect(vm) { Push.events.collect { vm.refresh(silent = true) } }
     BackHandler(enabled = vm.screen != ClientScreen.Home) { vm.back() }
 
@@ -65,7 +83,6 @@ private fun ClientHome(vm: ClientVM) {
                     Text("ПОЗИЦІЯ", color = C.Text2, fontSize = 12.sp, letterSpacing = 1.sp)
                     Text(Session.current?.posId ?: "—", color = C.Accent, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
-                SmallButton("🔄 Оновити дані") { vm.refresh() }
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -98,7 +115,7 @@ private fun ClientHome(vm: ClientVM) {
 
 @Composable
 private fun ColumnScope.ClientProducts(vm: ClientVM) {
-    ScreenHeader("Оберіть продукти", onBack = { vm.back() }) { SmallButton("🔄") { vm.refresh() } }
+    ScreenHeader("Оберіть продукти", onBack = { vm.back() })
     if (vm.products.isEmpty()) Empty(if (vm.busy) "Завантаження..." else "Продукти не знайдено")
     val menus = vm.products.filter { it.isMenu }
     val plain = vm.products.filter { !it.isMenu }
@@ -181,7 +198,7 @@ private fun ColumnScope.ClientConfirm(vm: ClientVM) {
 
 @Composable
 private fun ClientOrders(vm: ClientVM) {
-    ScreenHeader("Історія замовлень", onBack = { vm.back() }) { SmallButton("🔄") { vm.refresh() } }
+    ScreenHeader("Історія замовлень", onBack = { vm.back() })
     SubTabs(listOf("Активні", "Архів"), if (vm.showArchive) 1 else 0) { vm.showArchive = it == 1 }
     val list = if (vm.showArchive) vm.archived else vm.orders
     if (list.isEmpty()) {

@@ -58,6 +58,7 @@ fun AdminApp(token: String) {
     val vm: AdminVM = viewModel(key = "admin-$token")
     ToastHost(vm)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh(silent = true) }
+    AutoRefresh { if (vm.tab == AdminTab.Orders) vm.loadOrders(silent = true) }
     LaunchedEffect(vm) { Push.events.collect { if (vm.tab == AdminTab.Orders) vm.loadOrders(silent = true) } }
 
     Column(Modifier.fillMaxSize()) {
@@ -66,8 +67,6 @@ fun AdminApp(token: String) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("🍔🥤 ПОСТАЧАННЯ — АДМІН", color = C.Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            SmallButton("🔄") { vm.refresh() }
-            Spacer(Modifier.width(8.dp))
             SmallButton("Вийти", kind = "danger") { vm.logout() }
         }
         Line()
